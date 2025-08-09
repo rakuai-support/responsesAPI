@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenAI Responses API Demo</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .input-section {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+        input[type="text"], textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        textarea {
+            height: 100px;
+            resize: vertical;
+        }
+        input[type="file"] {
+            margin-top: 5px;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        .response-section {
+            margin-top: 30px;
+            padding: 20px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+            min-height: 100px;
+        }
+        .loading {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+        .error {
+            color: #d32f2f;
+            background-color: #ffebee;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+        .success {
+            color: #388e3c;
+            background-color: #e8f5e8;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+        .file-info {
+            background-color: #e3f2fd;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>OpenAI Responses API Demo</h1>
+        
+        <div class="input-section">
+            <label for="fileInput">ファイルをアップロード (オプション):</label>
+            <input type="file" id="fileInput" accept=".txt,.md,.pdf,.docx,.doc,.py,.js,.html,.css,.json,.c,.cpp,.cs,.go,.java,.php,.rb,.sh,.ts,.tex">
+            <button onclick="uploadFile()">アップロード</button>
+            <div id="fileStatus"></div>
+        </div>
+        
+        <div class="input-section">
+            <label for="promptInput">プロンプト:</label>
+            <textarea id="promptInput" placeholder="質問や検索したい内容を入力してください..."></textarea>
+        </div>
+        
+        <button onclick="sendPrompt()">送信</button>
+        <button onclick="clearResponse()">クリア</button>
+        <div id="conversationStatus" style="margin-top: 10px; font-size: 12px; color: #666;"></div>
+        
+        <div class="response-section" id="responseArea">
+            <p style="color: #666;">ここに応答が表示されます...</p>
+        </div>
+    </div>
+
+    <script>
+        let currentFileId = null;
+        let currentVectorStoreId = null;
+        let lastResponseId = null;
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            const fileStatusDiv = document.getElementById('fileStatus');
+            
+            if (!fileInput.files[0]) {
+                fileStatusDiv.innerHTML = '<div class="error">ファイルを選択してください。</div>';
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            
+            fileStatusDiv.innerHTML = '<div class="loading">アップロード中...</div>';
+            
+            try {
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    currentFileId = result.file_id;
+                    currentVectorStoreId = result.vector_store_id;
+                    fileStatusDiv.innerHTML = `<div class="success file-info">ファイルがアップロードされました: ${result.filename}<br>ファイルID: ${result.file_id}<br>ベクターストアID: ${result.vector_store_id}</div>`;
+                } else {
+                    fileStatusDiv.innerHTML = `<div class="error">エラー: ${result.error}</div>`;
+                }
+            } catch (error) {
+                fileStatusDiv.innerHTML = `<div class="error">アップロードエラー: ${error.message}</div>`;
+            }
+        }
+
+        async function sendPrompt() {
+            const promptInput = document.getElementById('promptInput');
+            const responseArea = document.getElementById('responseArea');
+            const prompt = promptInput.value.trim();
+            
+            if (!prompt) {
+                alert('プロンプトを入力してください。');
+                return;
+            }
+            
+            responseArea.innerHTML = '<div class="loading">処理中...</div>';
+            
+            try {
+                const requestData = {
+                    prompt: prompt
+                };
+                
+                if (currentFileId) {
+                    requestData.file_id = currentFileId;
+                }
+                
+                if (currentVectorStoreId) {
+                    requestData.vector_store_id = currentVectorStoreId;
+                }
+                
+                if (lastResponseId) {
+                    requestData.previous_response_id = lastResponseId;
+                }
+                
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(requestData)
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    responseArea.innerHTML = `<div style="white-space: pre-wrap;">${result.response}</div>`;
+                    // 次回の会話のためにレスポンスIDを保存
+                    if (result.response_id) {
+                        lastResponseId = result.response_id;
+                        updateConversationStatus();
+                    }
+                } else {
+                    responseArea.innerHTML = `<div class="error">エラー: ${result.error}</div>`;
+                }
+            } catch (error) {
+                responseArea.innerHTML = `<div class="error">通信エラー: ${error.message}</div>`;
+            }
+        }
+
+        function clearResponse() {
+            document.getElementById('responseArea').innerHTML = '<p style="color: #666;">ここに応答が表示されます...</p>';
+            document.getElementById('promptInput').value = '';
+            // 会話履歴をリセット
+            lastResponseId = null;
+            updateConversationStatus();
+        }
+        
+        function updateConversationStatus() {
+            const statusDiv = document.getElementById('conversationStatus');
+            if (lastResponseId) {
+                statusDiv.innerHTML = '会話が継続中です。次の質問は前回の内容を引き継ぎます。';
+                statusDiv.style.color = '#388e3c';
+            } else {
+                statusDiv.innerHTML = '新しい会話を開始します。';
+                statusDiv.style.color = '#666';
+            }
+        }
+        
+        // Enter key handling for textarea
+        document.getElementById('promptInput').addEventListener('keydown', function(event) {
+            if (event.key === 'Enter' && event.ctrlKey) {
+                sendPrompt();
+            }
+        });
+        
+        // 初期状態の表示
+        updateConversationStatus();
+    </script>
+</body>
+</html>
